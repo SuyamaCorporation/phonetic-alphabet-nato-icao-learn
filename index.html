@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NATOフォネティックコード 暗記ゲーム</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .flip-card { perspective: 800px; cursor: pointer; }
+    .flip-inner { transition: transform 0.5s; transform-style: preserve-3d; position: relative; }
+    .flip-card.flipped .flip-inner { transform: rotateY(180deg); }
+    .flip-front, .flip-back {
+      backface-visibility: hidden; -webkit-backface-visibility: hidden;
+      position: absolute; width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center; border-radius: 1rem;
+    }
+    .flip-back { transform: rotateY(180deg); }
+    .card-wrap { height: 200px; }
+    .progress-bar { transition: width 0.4s ease; }
+    @keyframes shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-8px)} 40%{transform:translateX(8px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(6px)} }
+    .shake { animation: shake 0.4s; }
+    @keyframes bounce-in { 0%{transform:scale(0.7);opacity:0} 60%{transform:scale(1.1)} 100%{transform:scale(1);opacity:1} }
+    .bounce-in { animation: bounce-in 0.35s; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+
+<div id="app" class="max-w-2xl mx-auto p-4">
+  <h1 class="text-3xl font-bold text-center mb-1 text-sky-400">✈️ NATOフォネティックコード</h1>
+  <p class="text-center text-gray-400 text-sm mb-6">ICAO/NATO標準アルファベット暗記ゲーム</p>
+
+  <!-- Mode Select -->
+  <div id="mode-screen">
+    <div class="grid grid-cols-3 gap-3 mb-6">
+      <button onclick="startMode('letter2code')" class="bg-sky-700 hover:bg-sky-600 rounded-xl p-4 text-center transition-colors">
+        <div class="text-3xl mb-2">🔤</div>
+        <div class="font-bold">モード①</div>
+        <div class="text-xs text-gray-300 mt-1">文字 → コード</div>
+        <div class="text-xs text-gray-400">「A」→ Alpha</div>
+      </button>
+      <button onclick="startMode('code2letter')" class="bg-violet-700 hover:bg-violet-600 rounded-xl p-4 text-center transition-colors">
+        <div class="text-3xl mb-2">🔡</div>
+        <div class="font-bold">モード②</div>
+        <div class="text-xs text-gray-300 mt-1">コード → 文字</div>
+        <div class="text-xs text-gray-400">「Alpha」→ A</div>
+      </button>
+      <button onclick="startMode('typing')" class="bg-emerald-700 hover:bg-emerald-600 rounded-xl p-4 text-center transition-colors">
+        <div class="text-3xl mb-2">⌨️</div>
+        <div class="font-bold">モード③</div>
+        <div class="text-xs text-gray-300 mt-1">タイピング入力</div>
+        <div class="text-xs text-gray-400">文字を入力</div>
+      </button>
+    </div>
+    <div class="bg-gray-800 rounded-2xl p-4 mb-4">
+      <div class="flex items-center gap-2 mb-3">
+        <span class="text-sm font-semibold text-sky-300">フィルター</span>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="filter-alpha" checked class="rounded" /> <span class="text-sm">A-Z</span></label>
+        <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="filter-num" class="rounded" /> <span class="text-sm">0-9</span></label>
+        <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="filter-weak" class="rounded" /> <span class="text-sm">苦手のみ</span></label>
+      </div>
+    </div>
+
+    <!-- Full Reference Table -->
+    <div class="bg-gray-800 rounded-2xl p-4">
+      <h2 class="font-semibold text-sky-300 mb-3">📋 完全版一覧表</h2>
+      <div id="ref-table" class="grid grid-cols-2 sm:grid-cols-3 gap-1 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Quiz Screen -->
+  <div id="quiz-screen" class="hidden">
+    <div class="flex items-center justify-between mb-4">
+      <button onclick="showModeSelect()" class="text-gray-400 hover:text-white text-sm">← 戻る</button>
+      <div class="text-sm text-gray-400">
+        <span id="q-current">1</span> / <span id="q-total">10</span>
+      </div>
+      <div class="text-sm">
+        ✅ <span id="q-correct" class="text-green-400 font-bold">0</span>
+        ❌ <span id="q-wrong" class="text-red-400 font-bold">0</span>
+      </div>
+    </div>
+
+    <!-- Progress bar -->
+    <div class="bg-gray-700 rounded-full h-2 mb-6">
+      <div id="progress-bar" class="bg-sky-500 h-2 rounded-full progress-bar" style="width:0%"></div>
+    </div>
+
+    <!-- Question -->
+    <div id="question-area" class="text-center mb-6">
+      <div class="text-xs text-gray-400 mb-2" id="q-label">コードを答えてください</div>
+      <div class="text-6xl font-bold text-sky-300 mb-4" id="q-prompt">A</div>
+    </div>
+
+    <!-- Flip card (モード①②) -->
+    <div id="flip-mode" class="mb-6">
+      <div class="card-wrap flip-card mx-auto max-w-xs" id="flip-card" onclick="flipCard()">
+        <div class="flip-inner w-full h-full">
+          <div class="flip-front bg-gray-700 shadow-lg">
+            <div class="text-center">
+              <div class="text-2xl font-bold text-sky-300 mb-2" id="flip-hint">クリックして確認</div>
+            </div>
+          </div>
+          <div class="flip-back bg-sky-800 shadow-lg">
+            <div class="text-center px-4">
+              <div class="text-3xl font-bold mb-2" id="flip-answer">Alpha</div>
+              <div class="text-sm text-sky-300" id="flip-pronunciation"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="flip-btns" class="hidden flex gap-3 mt-4 justify-center">
+        <button onclick="markResult(false)" class="bg-red-700 hover:bg-red-600 px-6 py-3 rounded-xl font-bold transition-colors">❌ 間違えた</button>
+        <button onclick="markResult(true)" class="bg-green-600 hover:bg-green-500 px-6 py-3 rounded-xl font-bold transition-colors">✅ 正解！</button>
+      </div>
+    </div>
+
+    <!-- Typing mode -->
+    <div id="typing-mode" class="hidden mb-6">
+      <div class="flex gap-2">
+        <input type="text" id="typing-input" class="flex-1 bg-gray-700 rounded-xl px-4 py-3 text-xl text-center font-bold focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="コードを入力…" autocomplete="off" aria-label="フォネティックコードを入力" />
+        <button onclick="checkTyping()" class="bg-sky-600 hover:bg-sky-500 px-5 rounded-xl font-bold transition-colors">確認</button>
+      </div>
+      <div id="typing-feedback" class="text-center mt-3 text-lg font-bold hidden"></div>
+      <button id="typing-next-btn" onclick="nextQuestion()" class="hidden w-full mt-3 bg-gray-700 hover:bg-gray-600 py-3 rounded-xl font-bold transition-colors">次の問題 →</button>
+    </div>
+
+    <!-- 4択 choices for code2letter -->
+    <div id="choice-mode" class="hidden grid grid-cols-2 gap-3 mb-6">
+      <button class="choice-btn bg-gray-700 hover:bg-gray-600 rounded-xl py-4 font-bold text-lg transition-colors"></button>
+      <button class="choice-btn bg-gray-700 hover:bg-gray-600 rounded-xl py-4 font-bold text-lg transition-colors"></button>
+      <button class="choice-btn bg-gray-700 hover:bg-gray-600 rounded-xl py-4 font-bold text-lg transition-colors"></button>
+      <button class="choice-btn bg-gray-700 hover:bg-gray-600 rounded-xl py-4 font-bold text-lg transition-colors"></button>
+    </div>
+  </div>
+
+  <!-- Result Screen -->
+  <div id="result-screen" class="hidden text-center">
+    <div class="text-6xl mb-4" id="result-emoji">🎉</div>
+    <h2 class="text-2xl font-bold mb-2" id="result-title">結果</h2>
+    <div class="text-5xl font-bold text-sky-400 mb-2" id="result-score">0/0</div>
+    <div class="text-gray-400 mb-6" id="result-pct">正解率 0%</div>
+    <div id="weak-list" class="bg-gray-800 rounded-2xl p-4 mb-6 text-left hidden">
+      <h3 class="font-semibold text-red-400 mb-2">苦手リスト</h3>
+      <div id="weak-items" class="space-y-1 text-sm"></div>
+    </div>
+    <div class="flex gap-3">
+      <button onclick="showModeSelect()" class="flex-1 bg-gray-700 hover:bg-gray-600 py-3 rounded-xl font-bold transition-colors">← メニュー</button>
+      <button onclick="retryMode()" class="flex-1 bg-sky-600 hover:bg-sky-500 py-3 rounded-xl font-bold transition-colors">🔄 もう一度</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const NATO = [
+  {char:'A',code:'Alpha',pron:'AL-fah'},
+  {char:'B',code:'Bravo',pron:'BRAH-voh'},
+  {char:'C',code:'Charlie',pron:'CHAR-lee'},
+  {char:'D',code:'Delta',pron:'DELL-tah'},
+  {char:'E',code:'Echo',pron:'ECK-oh'},
+  {char:'F',code:'Foxtrot',pron:'FOKS-trot'},
+  {char:'G',code:'Golf',pron:'GOLF'},
+  {char:'H',code:'Hotel',pron:'HOH-tel'},
+  {char:'I',code:'India',pron:'IN-dee-ah'},
+  {char:'J',code:'Juliet',pron:'JEW-lee-ett'},
+  {char:'K',code:'Kilo',pron:'KEY-loh'},
+  {char:'L',code:'Lima',pron:'LEE-mah'},
+  {char:'M',code:'Mike',pron:'MYKE'},
+  {char:'N',code:'November',pron:'no-VEM-ber'},
+  {char:'O',code:'Oscar',pron:'OSS-cah'},
+  {char:'P',code:'Papa',pron:'pah-PAH'},
+  {char:'Q',code:'Quebec',pron:'keh-BECK'},
+  {char:'R',code:'Romeo',pron:'ROW-me-oh'},
+  {char:'S',code:'Sierra',pron:'see-AIR-rah'},
+  {char:'T',code:'Tango',pron:'TANG-go'},
+  {char:'U',code:'Uniform',pron:'YOU-nee-form'},
+  {char:'V',code:'Victor',pron:'VIK-tah'},
+  {char:'W',code:'Whiskey',pron:'WISS-key'},
+  {char:'X',code:'X-ray',pron:'ECKS-ray'},
+  {char:'Y',code:'Yankee',pron:'YANG-key'},
+  {char:'Z',code:'Zulu',pron:'ZOO-loo'},
+  {char:'0',code:'Zero',pron:'ZEE-ro'},
+  {char:'1',code:'One',pron:'WUN'},
+  {char:'2',code:'Two',pron:'TOO'},
+  {char:'3',code:'Three',pron:'TREE'},
+  {char:'4',code:'Four',pron:'FOW-er'},
+  {char:'5',code:'Five',pron:'FIFE'},
+  {char:'6',code:'Six',pron:'SIX'},
+  {char:'7',code:'Seven',pron:'SEV-en'},
+  {char:'8',code:'Eight',pron:'AIT'},
+  {char:'9',code:'Nine',pron:'NIN-er'},
+];
+
+let weakMap = JSON.parse(localStorage.getItem('nato-weak') || '{}');
+let currentMode = '';
+let questions = [];
+let qIdx = 0;
+let correctCount = 0;
+let wrongCount = 0;
+let flipped = false;
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function saveWeak() { localStorage.setItem('nato-weak', JSON.stringify(weakMap)); }
+
+function buildRefTable() {
+  const el = document.getElementById('ref-table');
+  el.innerHTML = '';
+  NATO.forEach(n => {
+    const div = document.createElement('div');
+    div.className = 'flex gap-2 bg-gray-700 rounded-lg px-2 py-1';
+    const charEl = document.createElement('span');
+    charEl.className = 'font-bold text-sky-300 w-6';
+    charEl.textContent = n.char;
+    const codeEl = document.createElement('span');
+    codeEl.className = 'text-gray-200';
+    codeEl.textContent = n.code;
+    const weakEl = document.createElement('span');
+    weakEl.className = 'ml-auto text-xs text-red-400';
+    weakEl.textContent = weakMap[n.char] ? `×${weakMap[n.char]}` : '';
+    div.appendChild(charEl);
+    div.appendChild(codeEl);
+    div.appendChild(weakEl);
+    el.appendChild(div);
+  });
+}
+
+function getFilteredSet() {
+  const useAlpha = document.getElementById('filter-alpha').checked;
+  const useNum = document.getElementById('filter-num').checked;
+  const useWeak = document.getElementById('filter-weak').checked;
+  let set = [];
+  if (useWeak) {
+    set = NATO.filter(n => (weakMap[n.char] || 0) > 0);
+  } else {
+    if (useAlpha) set = set.concat(NATO.filter(n => n.char.match(/[A-Z]/)));
+    if (useNum) set = set.concat(NATO.filter(n => n.char.match(/[0-9]/)));
+    if (set.length === 0) set = NATO.filter(n => n.char.match(/[A-Z]/));
+  }
+  return set;
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length-1; i > 0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  return a;
+}
+
+function startMode(mode) {
+  currentMode = mode;
+  const set = getFilteredSet();
+  if (set.length === 0) { alert('対象がありません。フィルターを見直してください。'); return; }
+  questions = shuffle(set).slice(0, Math.min(10, set.length));
+  qIdx = 0; correctCount = 0; wrongCount = 0;
+  document.getElementById('mode-screen').classList.add('hidden');
+  document.getElementById('result-screen').classList.add('hidden');
+  document.getElementById('quiz-screen').classList.remove('hidden');
+  document.getElementById('q-total').textContent = questions.length;
+  showQuestion();
+}
+
+function showModeSelect() {
+  document.getElementById('quiz-screen').classList.add('hidden');
+  document.getElementById('result-screen').classList.add('hidden');
+  document.getElementById('mode-screen').classList.remove('hidden');
+  buildRefTable();
+}
+
+function showQuestion() {
+  const q = questions[qIdx];
+  const pct = (qIdx / questions.length) * 100;
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('q-current').textContent = qIdx + 1;
+  document.getElementById('q-correct').textContent = correctCount;
+  document.getElementById('q-wrong').textContent = wrongCount;
+  flipped = false;
+
+  document.getElementById('flip-mode').classList.add('hidden');
+  document.getElementById('typing-mode').classList.add('hidden');
+  document.getElementById('choice-mode').classList.add('hidden');
+
+  if (currentMode === 'letter2code') {
+    document.getElementById('q-label').textContent = 'このアルファベットのNATOコードは？';
+    document.getElementById('q-prompt').textContent = q.char;
+    document.getElementById('flip-hint').textContent = 'クリックして答えを確認';
+    document.getElementById('flip-answer').textContent = q.code;
+    document.getElementById('flip-pronunciation').textContent = `発音: ${q.pron}`;
+    document.getElementById('flip-card').classList.remove('flipped');
+    document.getElementById('flip-btns').classList.add('hidden');
+    document.getElementById('flip-mode').classList.remove('hidden');
+  } else if (currentMode === 'typing') {
+    document.getElementById('q-label').textContent = 'このアルファベットのNATOコードを入力してください';
+    document.getElementById('q-prompt').textContent = q.char;
+    document.getElementById('typing-mode').classList.remove('hidden');
+    const inp = document.getElementById('typing-input');
+    inp.value = '';
+    inp.focus();
+    document.getElementById('typing-feedback').classList.add('hidden');
+    document.getElementById('typing-next-btn').classList.add('hidden');
+  } else if (currentMode === 'code2letter') {
+    document.getElementById('q-label').textContent = 'このNATOコードのアルファベットは？';
+    document.getElementById('q-prompt').textContent = q.code;
+    document.getElementById('choice-mode').classList.remove('hidden');
+    const others = shuffle(NATO.filter(n => n.char !== q.char)).slice(0,3);
+    const choices = shuffle([q, ...others]);
+    document.querySelectorAll('.choice-btn').forEach((btn, i) => {
+      btn.textContent = choices[i].char;
+      btn.className = 'choice-btn bg-gray-700 hover:bg-gray-600 rounded-xl py-4 font-bold text-lg transition-colors';
+      btn.onclick = () => checkChoice(choices[i].char === q.char, btn);
+    });
+  }
+}
+
+function flipCard() {
+  if (flipped) return;
+  flipped = true;
+  document.getElementById('flip-card').classList.add('flipped');
+  document.getElementById('flip-btns').classList.remove('hidden');
+}
+
+function markResult(correct) {
+  const q = questions[qIdx];
+  if (correct) { correctCount++; }
+  else { wrongCount++; weakMap[q.char] = (weakMap[q.char]||0) + 1; saveWeak(); }
+  nextQuestion();
+}
+
+function checkChoice(correct, btn) {
+  const q = questions[qIdx];
+  document.querySelectorAll('.choice-btn').forEach(b => {
+    b.onclick = null;
+    if (b.textContent === q.char) b.className = 'choice-btn bg-green-600 rounded-xl py-4 font-bold text-lg';
+  });
+  if (correct) {
+    btn.className = 'choice-btn bg-green-600 rounded-xl py-4 font-bold text-lg bounce-in';
+    correctCount++;
+  } else {
+    btn.className = 'choice-btn bg-red-600 rounded-xl py-4 font-bold text-lg shake';
+    wrongCount++; weakMap[q.char] = (weakMap[q.char]||0) + 1; saveWeak();
+  }
+  setTimeout(nextQuestion, 800);
+}
+
+function checkTyping() {
+  const q = questions[qIdx];
+  const val = document.getElementById('typing-input').value.trim().toLowerCase();
+  const correct = val === q.code.toLowerCase();
+  const fb = document.getElementById('typing-feedback');
+  fb.classList.remove('hidden');
+  if (correct) {
+    fb.textContent = '✅ 正解！ ' + q.code;
+    fb.className = 'text-center mt-3 text-lg font-bold text-green-400';
+    correctCount++;
+  } else {
+    fb.textContent = `❌ 不正解。正解は「${q.code}」（発音: ${q.pron}）`;
+    fb.className = 'text-center mt-3 text-lg font-bold text-red-400';
+    wrongCount++; weakMap[q.char] = (weakMap[q.char]||0) + 1; saveWeak();
+  }
+  document.getElementById('typing-next-btn').classList.remove('hidden');
+}
+
+function nextQuestion() {
+  qIdx++;
+  if (qIdx >= questions.length) { showResult(); return; }
+  showQuestion();
+}
+
+function showResult() {
+  document.getElementById('quiz-screen').classList.add('hidden');
+  document.getElementById('result-screen').classList.remove('hidden');
+  const pct = Math.round((correctCount / questions.length) * 100);
+  document.getElementById('result-score').textContent = `${correctCount} / ${questions.length}`;
+  document.getElementById('result-pct').textContent = `正解率 ${pct}%`;
+  document.getElementById('result-emoji').textContent = pct >= 90 ? '🏆' : pct >= 70 ? '🎉' : pct >= 50 ? '😊' : '📚';
+  document.getElementById('result-title').textContent = pct >= 90 ? '完璧！' : pct >= 70 ? '良い成績！' : pct >= 50 ? 'もう少し！' : '練習あるのみ！';
+
+  const weakItems = Object.entries(weakMap).filter(([,v]) => v > 0).sort((a,b)=>b[1]-a[1]);
+  if (weakItems.length > 0) {
+    document.getElementById('weak-list').classList.remove('hidden');
+    const el = document.getElementById('weak-items');
+    el.innerHTML = '';
+    weakItems.forEach(([char, cnt]) => {
+      const n = NATO.find(x => x.char === char);
+      if (!n) return;
+      const div = document.createElement('div');
+      div.className = 'flex justify-between';
+      const left = document.createElement('span');
+      left.textContent = `${n.char} → ${n.code}`;
+      const right = document.createElement('span');
+      right.className = 'text-red-400';
+      right.textContent = `×${cnt}`;
+      div.appendChild(left);
+      div.appendChild(right);
+      el.appendChild(div);
+    });
+  }
+}
+
+function retryMode() { startMode(currentMode); }
+
+document.getElementById('typing-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') checkTyping();
+});
+
+// Init
+buildRefTable();
+</script>
+</body>
+</html>
